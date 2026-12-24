@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonnetz Tone Web</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 5L28 26H4Z' fill='%23ef5350' stroke='%233f64a0' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="description" content="An interactive musical Tonnetz, a triangular lattice of note names. Click a circle to hear a note, a line to hear two notes, or a triangle to hear a major or minor chord. A tone web for exploring intervals, triads and harmony.">
+<style>
+  :root{--bg:#fbfaf7;--ink:#14161c;--muted:#5d6270;--line:#3f64a0;--node:#fff;--hit:#e8622c;
+    --up:#ef5350;--down:#a7c8f5;--key:#a9dca6;color-scheme:light dark}
+  @media (prefers-color-scheme:dark){:root{--bg:#14161c;--ink:#eef0f5;--muted:#a3a9b8;--line:#7598d6;--node:#222633;--hit:#ff8450}}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+  main{max-width:1280px;margin:0 auto;padding:24px 16px}
+  h1{margin:0 0 4px;font-size:26px}
+  p{margin:0;color:var(--muted)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  .stack{width:max-content;max-width:100%;box-sizing:border-box;margin:14px 0 12px;padding:8px 12px 10px;border:1px solid var(--line);border-radius:12px;background:var(--node)}
+  .stack h2{margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--line) 35%,transparent);font-size:15px}
+  .readout{position:relative;display:flex;align-items:center;gap:10px;padding-top:28px}
+  /* the chord name runs across the top, so its length never moves anything below it */
+  #now .head{position:absolute;top:0;left:0;right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* space is always reserved so the dumpster doesn't move as chords change */
+  #shapeNow{flex:none;width:108px;height:128px;display:flex;align-items:center;justify-content:flex-start}
+  #shapeNow svg{min-width:0;width:auto;height:auto;max-width:100%;max-height:100%}
+  @media (max-width:520px){.readout{gap:8px}#shapeNow{width:90px}}
+  #now{flex:none;width:104px;height:134px;overflow-y:auto;line-height:1.3;font-size:17px;font-weight:600}
+  #now:empty::before{content:'Play a note or chord to see it here.';display:block;font-size:14px;font-weight:400;color:var(--muted)}
+  #trash{flex:none;width:60px;height:60px;box-sizing:border-box;padding:6px;border:2px dashed var(--line);border-radius:10px;color:var(--muted)}
+  #trash svg{display:block;width:100%;height:100%;min-width:0;pointer-events:none}
+  #trash.over{border-style:solid;border-color:#d32f2f;color:#d32f2f;background:color-mix(in srgb,#d32f2f 18%,transparent)}
+  /* more than five notes: smaller tags so the box keeps its size */
+  #now.many .tone{font-size:12px;line-height:1.15}
+  #now .tone{width:100%;box-sizing:border-box;text-align:center;white-space:nowrap;margin-top:2px;padding:0 4px;border:1px solid var(--line);border-radius:6px;background:var(--node);cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .scroll{overflow-x:auto}
+  svg{display:block;width:100%;min-width:900px;height:auto;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+  svg [role=button]{cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
+  .tri polygon{transition:filter .15s}
+  .tri.major polygon{fill:var(--up)}
+  .tri.minor polygon{fill:var(--down)}
+  .tri:hover polygon,.tri:focus-visible polygon{filter:brightness(.9)}
+  .tri.on polygon{filter:brightness(.65) saturate(1.5)}
+  .colors{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin-top:14px}
+  .colors .pick{display:flex;gap:8px;align-items:center}
+  .edges{filter:drop-shadow(0 0 1px rgb(0 0 0 / .3))}
+  .edge .seen{stroke:#bfc2c9;stroke-width:4}
+  .edge .wide{stroke:transparent;stroke-width:18}
+  .edge:hover .seen,.edge:focus-visible .seen{stroke:var(--hit);stroke-width:7}
+  .edge.on .seen{stroke:var(--hit);stroke-width:9}
+  .edge.m3:hover .seen,.edge.m3:focus-visible .seen{stroke:#8e3fd1}
+  .node circle{fill:var(--node);stroke:var(--line);stroke-width:2;transition:fill .15s}
+  .node text{fill:var(--ink);font-size:19px;font-weight:600;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  .node.key circle{fill:var(--key);stroke:var(--ink);stroke-width:4}
+  .node.key text{fill:#14161c}
+  .colors select{font:inherit;color:inherit;background:var(--node);border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer}
+  .node:focus-visible circle{fill:#ffd60a;stroke:#c99f00;stroke-width:4}
+  .node:focus-visible text{fill:#14161c}
+  /* only with a mouse, so a tap on a touchscreen doesn't leave the circle stuck yellow */
+  @media (hover:hover){
+    .node:hover circle{fill:#ffd60a;stroke:#c99f00;stroke-width:4}
+    .node:hover text{fill:#14161c}
+  }
+  .node.on circle{fill:var(--hit);stroke:var(--hit)}
+  .node.on text{fill:#14161c}
+  .node.on.purple circle{fill:#8e3fd1;stroke:#8e3fd1}
+  .node.on.purple text{fill:#fff}
+  .edge.on.purple .seen{stroke:#8e3fd1}
+  .node.on.green circle{fill:#1b873f;stroke:#1b873f}
+  .node.on.green text{fill:#fff}
+  .edge.on.green .seen,.edge.p5:hover .seen,.edge.p5:focus-visible .seen{stroke:#1b873f}
+  .node.on.yellow circle{fill:#ffd60a;stroke:#c99f00}
+  .node.on.red circle{fill:#d32f2f;stroke:#d32f2f}
+  .node.on.blue circle{fill:#1e5fd0;stroke:#1e5fd0}
+  .node.on.red text,.node.on.blue text{fill:#fff}
+  .seq{margin-top:14px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:8px}
+  .bar button{font:inherit;color:inherit;background:var(--node);border:1px solid var(--line);border-radius:6px;padding:4px 14px;cursor:pointer}
+  .bar label{display:flex;gap:8px;align-items:center}
+  .mixer{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:0;padding:2px 12px 4px;border:1px solid var(--line);border-radius:8px}
+  .mixer legend{font-size:12px;color:var(--muted);padding:0 4px}
+  .mixer input{width:90px}
+  #slots{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+  @media (max-width:640px){#slots{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  .step{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0}
+  .cells{display:flex;gap:2px;height:72px}
+  .step > small{position:absolute;z-index:1;left:6px;top:3px;font-size:15px;font-weight:700;pointer-events:none}
+  .step:has(.slot.major:first-child, .slot.minor:first-child) > small{color:#14161c}
+  .step > .half{align-self:center;font:600 11px system-ui,sans-serif;line-height:1;padding:3px 10px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;cursor:pointer}
+  .step > .half[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+  .slot{position:relative;flex:1;min-width:0;box-sizing:border-box;border:2px dashed var(--line);border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;text-align:center;overflow:hidden;padding:18px 2px 3px;line-height:1.1;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .slot .name{flex:1;display:flex;align-items:center;font-size:17px;font-weight:700}
+  .slot .tones{font-size:16px;font-weight:800}
+  .step.split .slot .name{font-size:13px}
+  .step.split .slot .tones{font-size:13px}
+  .slot.full{border-style:solid;cursor:grab;background:var(--node)}
+  .slot.major{background:var(--up);color:#14161c}
+  .slot.minor{background:var(--down);color:#14161c}
+  .slot.playing{outline:4px solid var(--hit);outline-offset:1px}
+  .slot.selected{border:3px solid #ffd60a;box-shadow:0 0 0 2px #a37f00,0 0 16px 4px #ffd60a}
+  .slot.over{border-color:var(--hit);background:color-mix(in srgb,var(--hit) 30%,transparent)}
+  .slot button{position:absolute;right:0;top:0;border:0;background:none;color:inherit;font-size:15px;line-height:1;padding:2px 4px;cursor:pointer}
+  #hint{min-height:1.4em;margin-top:6px;font-size:14px;color:var(--muted)}
+  #count{width:4.5em;font:inherit;color:inherit;background:var(--node);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+  /* in a chord the root keeps the full color and the other notes are a softer shade */
+  .node.on.soft circle{fill:#ffb293;stroke:var(--hit)}
+  .node.on.soft text{fill:#14161c}
+  .node.on.red.soft circle{fill:#f59a9a;stroke:#d32f2f}
+  .node.on.blue.soft circle{fill:#94b8f5;stroke:#1e5fd0}
+  .node.on.red.soft text,.node.on.blue.soft text{fill:#14161c}
+  .edge.edge.picked .seen{stroke:#ffd60a;stroke-width:9}
+  /* a playing circle's own outline turns yellow (--ring 1) and fades back (--ring 0) with the sound */
+  .node.node.on:not(.picked) circle{stroke:color-mix(in srgb,#ffc400 calc(var(--ring, 0) * 100%),var(--line));stroke-width:calc(2px + 4px * var(--ring, 0))}
+  .node.node.picked circle{fill:#ffd60a;stroke:#a37f00;stroke-width:5}
+  .node.node.picked text{fill:#14161c}
+  #ghost{position:fixed;z-index:5;pointer-events:none;transform:translate(-50%,-130%);background:var(--ink);color:var(--bg);padding:4px 10px;border-radius:6px;font-weight:600;white-space:nowrap}
+  body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+  .key{margin-top:24px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--node)}
+  .key h2{margin:0 0 4px;font-size:18px}
+  #shapes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:22px 10px;margin-top:16px}
+  #shapes figure{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:8px}
+  #shapes svg{min-width:0;width:auto;max-width:100%;margin:auto}
+  #shapes figcaption{font-weight:600;text-align:center}
+  .mol line{stroke:#bfc2c9;stroke-width:3}
+  .mol .lines{filter:drop-shadow(0 0 1px rgb(0 0 0 / .3))}
+  .mol .up{fill:var(--up)}
+  .mol .down{fill:var(--down)}
+  .mol circle{fill:var(--node);stroke:var(--line);stroke-width:2}
+  .mol text{fill:var(--ink);font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+  .mol .major circle{fill:#d32f2f;stroke:#d32f2f}
+  .mol .minor circle{fill:#1e5fd0;stroke:#1e5fd0}
+  .mol .major text,.mol .minor text{fill:#fff}
+</style>
+</head>
+<body>
+<main>
+<noscript><p>This page needs JavaScript turned on.</p></noscript>
+<h1>Tonnetz Tone Web</h1>
+<p>Click a circle for one note, a line for two, or inside a triangle for a chord. Drag across circles to play them as you go. Drag any circle, line or triangle into the sequencer to build a loop; drop another onto a filled step to add its notes, and drag a note from the Chord Stack into the dumpster to remove it (on a touchscreen, press and hold to drag a line, triangle or step). Click a step to select it, then drag across circles to build a chord there; the Full/Half button splits a step into two chords. Triangles pointing up are major; pointing down, minor.</p>
+<div class="colors">
+  <label class="pick">Key Center <select id="center"><option value="">None</option></select></label>
+</div>
+<section class="seq" aria-label="Sequencer">
+  <div class="bar">
+    <button type="button" id="playBtn">▶ Play loop</button>
+    <label>Tempo <input type="range" id="tempo" min="5" max="350" value="100"> <span id="bpm"></span></label>
+    <label>Decay: Staccato <input type="range" id="decay" min="0" max="100" value="100" aria-label="Sound decay, staccato to legato"> Legato</label>
+    <label>Steps <input type="number" id="count" min="1" max="32" step="1" value="16" inputmode="numeric"></label>
+    <label><input type="checkbox" id="bass"> Add octave-lower root</label>
+    <button type="button" id="clear">Clear all</button>
+    <fieldset class="mixer"><legend>Volume Mixer</legend>
+      <label>Loop <input type="range" id="loopVol" min="0" max="100" value="100"></label>
+      <label>Live <input type="range" id="liveVol" min="0" max="100" value="100"></label>
+    </fieldset>
+  </div>
+  <div id="slots"></div>
+  <div id="hint"></div>
+</section>
+<section class="stack" aria-labelledby="stackTitle">
+<h2 id="stackTitle">Chord Stack</h2>
+<div class="readout">
+  <div id="now" aria-live="polite"></div>
+  <div id="shapeNow"></div>
+  <div id="trash" role="img" aria-label="Dumpster: drag a note here to remove it" title="Drag a note here to remove it">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M6 15 L39 6 L41 11 L8 20 Z"/>
+      <path d="M7 22 H41 L38 39 H10 Z"/>
+      <path d="M3 26 H8 M40 26 H45 M17 27 V34 M24 27 V34 M31 27 V34"/>
+      <circle cx="14" cy="43" r="2"/><circle cx="34" cy="43" r="2"/>
+    </svg>
+  </div>
+</div>
+</section>
+<div class="scroll"><svg id="web" viewBox="0 0 1180 664" aria-label="Tonnetz tone web"></svg></div>
+<section class="key" aria-labelledby="keyTitle">
+  <h2 id="keyTitle">Chord Key</h2>
+  <p>Each shape looks the same wherever you find it on the web. Numbers show each note's place above the root (1), which is the colored circle.</p>
+  <div id="shapes"></div>
+</section>
+</main>
+<script>
+// Rows top to bottom: two extra rows continuing the lattice, then the five in the diagram
+const ROWS = [
+  'Eb Bb F C G D A E B F# C# Ab',
+  'F# C# Ab Eb Bb F C G D A E',
+  'D A E B F# C# Ab Eb Bb F C G',
+  'F C G D A E B F# C# G# D#',
+  'Db Ab Eb Bb F C G D A E B F#',
+  'E B Gb Db Ab Eb Bb F C G D',
+  'C G D A E B F# Db Ab Eb Bb F'
+].map(r => r.split(' '));
+
+const PC = {C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,Bb:10,B:11};
+const pretty = n => n.replace('#','♯').replace(/(?<=.)b/,'♭');
+
+const svg = document.getElementById('web');
+const make = (tag, attrs, parent) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(el);
+  return el;
+};
+
+const nodes = ROWS.map((row, r) => row.map((name, i) => ({
+  name, pc: PC[name], x: 40 + i * 100 + (row.length === 11 ? 50 : 0), y: 40 + r * 97, ky: 40 + (r - 2) * 97
+})));
+
+// Octaves by row: bottom row (C to F) is low (C1), the three middle rows sit in the octave
+// starting two above it (C3), and the top three rows are higher (C5)
+nodes.forEach((row, r) => row.forEach(n => {
+  const base = r === nodes.length - 1 ? 24 : r <= 2 ? 72 : 48;
+  n.midi = base + n.pc;
+}));
+
+const triLayer = make('g', {}, svg), edgeLayer = make('g', {class:'edges'}, svg), nodeLayer = make('g', {}, svg);
+
+// ---------- Key center ----------
+const center = document.getElementById('center');
+'C C♯/D♭ D D♯/E♭ E F F♯/G♭ G G♯/A♭ A A♯/B♭ B'.split(' ')
+  .forEach((name, pc) => center.add(new Option(name, pc)));
+// highlight every circle with that pitch, whichever way it is spelled
+function markKey() {
+  nodes.flat().forEach(n => n.el.classList.toggle('key', center.value !== '' && n.pc === +center.value));
+}
+center.addEventListener('change', () => {
+  markKey();
+  drawSlots();
+  if (shown) show(shown, shownSlot);
+  try { localStorage.setItem('tonnetz-center', center.value); } catch (e) {}
+});
+
+// ---------- Sound ----------
+let ctx, out, voices = [];   // every sound still ringing
+function audio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // the compressor keeps overlapping chords from distorting
+    const comp = ctx.createDynamicsCompressor();
+    comp.connect(ctx.destination);
+    out = ctx.createGain();
+    out.gain.value = 0.7;
+    out.connect(comp);
+  }
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
+}
+// MIDI number to frequency, equal temperament, A4 = 440 Hz
+const freq = midi => 440 * Math.pow(2, (midi - 69) / 12);
+
+// Decay slider: 0 is staccato (short and clipped), 1 is legato (held and connected)
+const decay = document.getElementById('decay');
+// The two ends of the slider come from positions this browser had saved earlier:
+// the far right is the old legato maximum and the far left the old staccato minimum
+let ceiling = 0.7, floor = 0;
+try {
+  const store = localStorage;
+  const old = +(store.getItem('tonnetz-decay-max') ?? store.getItem('tonnetz-decay') ?? 70);
+  if (old >= 5 && old <= 100) ceiling = old / 100;
+  store.setItem('tonnetz-decay-max', Math.round(ceiling * 100));
+  let min = store.getItem('tonnetz-decay-min');
+  if (min === null) {
+    // where the slider sat before this change; ignored if it was at the very top
+    const at = +(store.getItem('tonnetz-decay-amount') ?? 100) / 100 * ceiling;
+    min = at < ceiling * 0.95 ? at : 0;
+    store.setItem('tonnetz-decay-min', min);
+  }
+  floor = +min;
+  // start on the same sound as before
+  decay.value = store.getItem('tonnetz-decay-level') ?? (floor > 0 ? 0 : 100);
+} catch (e) {}
+decay.addEventListener('input', () => {
+  try { localStorage.setItem('tonnetz-decay-level', decay.value); } catch (e) {}
+});
+const legato = () => floor + decay.value / 100 * (ceiling - floor);
+// seconds a sound is held, then how long it rings on underneath what comes next
+const clickHeld = () => 0.15 + 1.85 * legato();
+const clickTail = () => 0.6 + 1.8 * legato() ** 2;
+
+// Sounds are never cut off by newer ones, so they can overlap
+// Separate volume controls for the sequencer loop and for what you play by hand
+const buses = {};
+const faders = {loop:document.getElementById('loopVol'), live:document.getElementById('liveVol')};
+// squared, so the slider feels even to the ear
+const level = name => (faders[name].value / 100) ** 2;
+Object.entries(faders).forEach(([name, f]) => {
+  try { f.value = localStorage.getItem('tonnetz-vol-' + name) ?? f.value; } catch (e) {}
+  f.addEventListener('input', () => {
+    if (buses[name]) buses[name].gain.setTargetAtTime(level(name), ctx.currentTime, 0.02);
+    try { localStorage.setItem('tonnetz-vol-' + name, f.value); } catch (e) {}
+  });
+});
+function bus(name) {
+  if (!buses[name]) {
+    buses[name] = ctx.createGain();
+    buses[name].gain.value = level(name);
+    buses[name].connect(out);
+  }
+  return buses[name];
+}
+
+function voice(midis, t, held, tail, source) {
+  const ac = audio(), d = legato();
+  const attack = 0.012;
+  const end = t + held + tail;
+  voices = voices.filter(v => v.end > ac.currentTime);
+  midis.forEach(m => {
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.22, t + attack);
+    // like a struck string: it dies away steadily while held, then keeps fading after release
+    g.gain.exponentialRampToValueAtTime(0.22 * (0.35 + 0.3 * d), t + Math.max(held, attack * 2));
+    g.gain.exponentialRampToValueAtTime(0.002, end - 0.05);
+    g.gain.linearRampToValueAtTime(0, end);
+    voices.push({g, end, source});
+    g.connect(bus(source));
+    const partials = [[1,1],[2,0.3],[3,0.1]];
+    if (m < 48) partials.push([4,0.22], [6,0.14], [8,0.08]);
+    partials.forEach(([mult, level]) => {
+      const o = ac.createOscillator(), h = ac.createGain();
+      o.frequency.value = freq(m) * mult;
+      h.gain.value = level;
+      o.connect(h).connect(g);
+      o.start(t); o.stop(end + 0.05);
+    });
+  });
+  return end;
+}
+function silence(source) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  voices.filter(v => v.source === source)
+    .forEach(({g}) => { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.06); });
+  voices = voices.filter(v => v.source !== source);
+}
+function play(midis) {
+  return voice(midis, audio().currentTime, clickHeld(), clickTail(), 'live');
+}
+
+// ---------- Interaction ----------
+const now = document.getElementById('now');
+// Sound as soon as the mouse button or finger goes down. A click with no press behind it
+// (detail 0, as sent by screen readers) still works.
+function onPress(el, action) {
+  el.addEventListener('pointerdown', e => { if (e.button === 0) action(); });
+  el.addEventListener('click', e => { if (e.detail === 0) action(); });
+}
+// touchscreens only allow audio to start once a finger has lifted, so wake it then too
+document.addEventListener('pointerup', () => audio(), {once:true});
+function button(el, label, action) {
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('aria-label', label);
+  onPress(el, action);
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); action(); }
+  });
+}
+const items = {};   // everything that can be clicked or dragged, by id
+// Glowing follows the sound: a shape stays lit for as long as any note from it is still ringing
+let glows = [], lit = new Set(), frame;
+function glow(item, start, end, source) {
+  glows.push({item, start, end, source});
+  if (!frame) frame = requestAnimationFrame(paintGlows);
+}
+function paintGlows() {
+  const t = ctx.currentTime;
+  glows = glows.filter(g => g.end > t);
+  // later sounds win, so a shared note takes the color of the newest chord
+  const tones = new Map(), softened = new Set();
+  glows.filter(g => g.start <= t).sort((a, b) => a.start - b.start)
+    .forEach(g => g.item.elements.forEach(e => {
+      tones.set(e, g.item.tone);
+      const notRoot = g.item.notes.length > 2 && e.dataset.pc !== undefined && +e.dataset.pc !== g.item.rootPc;
+      softened[notRoot ? 'add' : 'delete'](e);
+    }));
+  new Set([...lit, ...tones.keys()]).forEach(e => {
+    e.classList.toggle('on', tones.has(e));
+    // chords color their circles: red for major, blue for minor
+    e.classList.toggle('red', tones.get(e) === 'red');
+    e.classList.toggle('blue', tones.get(e) === 'blue');
+    e.classList.toggle('purple', tones.get(e) === 'purple');
+    e.classList.toggle('green', tones.get(e) === 'green');
+    e.classList.toggle('yellow', tones.get(e) === 'yellow');
+    e.classList.toggle('soft', softened.has(e));
+  });
+  lit = new Set(tones.keys());
+  // each outline starts yellow and fades over the life of the newest sound using that note
+  const fade = new Map();
+  glows.filter(g => g.start <= t).sort((a, b) => a.start - b.start)
+    .forEach(g => g.item.elements.forEach(e => fade.set(e, Math.max(0, 1 - (t - g.start) / (g.end - g.start)))));
+  nodes.flat().forEach(n => n.el.style.setProperty('--ring', (fade.get(n.el) ?? 0).toFixed(3)));
+  frame = glows.length ? requestAnimationFrame(paintGlows) : 0;
+}
+// play something by hand
+// Roman numeral of a chord against the key center, measured from that key's major scale.
+// Capitals are major chords and lowercase are minor chords.
+const NUMERALS = 'I ♭II II ♭III III IV ♯IV V ♭VI VI ♭VII VII'.split(' ');
+function numeral(item) {
+  if (!item.roman || center.value === '') return '';
+  const step = (item.rootPc - center.value + 12) % 12, {minor} = item.roman;
+  const base = !minor && step === 6 ? '♭V' : NUMERALS[step];
+  return minor ? base.toLowerCase() : base;   // the chord name already says 7, 9 and so on
+}
+// The stack above the web. Drag a note from it to the dumpster to take it out of the chord.
+let shown, shownSlot = null;
+function show(item, slot = null) {
+  shown = item;
+  shownSlot = slot;
+  showShape(item);
+  const [title, ...rows] = item.text.split('\n');
+  const n = numeral(item);
+  const head = document.createElement('div');
+  head.className = 'head';
+  head.textContent = head.title = n ? `${title} - ${n}` : title;
+  now.classList.toggle('many', rows.length > 5);
+  now.replaceChildren(head, ...rows.map(text => {
+    const note = item.notes.find(m => pretty(m.name) === text.split(' ')[0]);
+    const d = document.createElement('div');
+    d.className = 'tone';
+    d.textContent = text;
+    d.dataset.pc = note.pc;
+    d.tabIndex = 0;
+    d.title = 'Click to hear it, or drag to the dumpster to remove it';
+    // each note in the stack can be heard on its own, at the pitch it has in this chord
+    const hear = () => {
+      const midi = item.midis.find(m => m % 12 === note.pc);
+      glow({elements:[note.el], tone:'yellow', notes:[note]}, audio().currentTime, play([midi]), 'live');
+    };
+    onPress(d, hear);
+    d.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hear(); }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeNote(item, slot, note.pc); }
+    });
+    return d;
+  }));
+}
+
+// Draw the chord's shape from the Chord Key, if it has one, beside the notes
+function showShape(item) {
+  const box = document.getElementById('shapeNow');
+  box.replaceChildren();
+  box.removeAttribute('aria-label');
+  box.removeAttribute('role');
+  box.removeAttribute('title');
+  if (!item || item.rootPc === undefined) return;
+  const have = item.notes.map(n => (n.pc - item.rootPc + 12) % 12).sort((a, b) => a - b).join();
+  const shape = SHAPES.find(([, ...notes]) =>
+    notes.map(([, a, b]) => ((7 * a + 4 * b) % 12 + 12) % 12).sort((a, b) => a - b).join() === have);
+  if (!shape) return;
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', shape[0] + ' chord shape');
+  box.title = shape[0];
+  box.append(drawShape(shape.slice(1)));
+}
+
+// the sound that is left once a note is taken out
+function without(item, pc) {
+  const left = item.notes.filter(n => n.pc !== pc);
+  if (!left.length) return null;
+  left.sort((a, b) => (b.pc === item.rootPc) - (a.pc === item.rootPc));
+  // use a matching circle, line or triangle if there is one, preferring the closest
+  const want = left.map(n => n.pc).sort().join();
+  const near = id => items[id].elements.filter(e => item.elements.includes(e)).length;
+  const match = Object.keys(items)
+    .filter(id => items[id].notes.map(n => n.pc).sort().join() === want
+      && items[id].notes.every(n => left.includes(n)))
+    .sort((a, b) => near(b) - near(a))[0];
+  return match ?? left.map(n => n.el.dataset.item).join('+');
+}
+function removeNote(item, slot, pc) {
+  const entry = without(item, pc);
+  const inSlot = slot !== null && get(seq[slot]) === item;
+  if (inSlot) { seq[slot] = entry; changed(); }
+  if (!entry) { shown = null; now.replaceChildren(); showShape(null); return; }
+  const next = get(entry);
+  if (!playing) strike(next, inSlot ? slot : null);   // let it be heard
+  else show(next, inSlot ? slot : null);
+}
+
+function strike(item, slot = null) {
+  const t = audio().currentTime;
+  glow(item, t, play(item.midis), 'live');
+  show(item, slot);
+}
+function register(el, id, item, label) {
+  items[id] = item;
+  el.dataset.item = id;
+  button(el, label, () => strike(item));
+}
+// a note's place above the root, by semitones: major third, minor third and fifth
+const DEGREE = {0:'1', 3:'♭3', 4:'3', 7:'5'};
+const degree = (node, root) => `${pretty(node.name)} (${DEGREE[(node.pc - root.pc + 12) % 12]})`;
+
+// Notes: octave 4 (middle C up to B)
+nodes.flat().forEach(n => {
+  const g = make('g', {class:'node', 'data-pc':n.pc}, nodeLayer);
+  make('circle', {cx:n.x, cy:n.y, r:24}, g);
+  make('text', {x:n.x, y:n.y}, g).textContent = pretty(n.name);
+  n.el = g;
+  register(g, `n${n.x}_${n.ky}`, {midis:[n.midi], elements:[g], text:pretty(n.name), short:pretty(n.name), tone:'yellow', notes:[n]},
+    'Note ' + pretty(n.name));
+});
+
+try { center.value = localStorage.getItem('tonnetz-center') || ''; } catch (e) {}
+if (center.selectedIndex < 0) center.value = '';
+markKey();
+
+
+function edge(a, b) {
+  // pick the lower note so the interval is a fifth, major third or minor third
+  if (![3,4,7].includes((b.pc - a.pc + 12) % 12)) [a, b] = [b, a];
+  const semis = (b.pc - a.pc + 12) % 12;
+  const kind = {3:'minor third', 4:'major third', 7:'perfect fifth'}[semis];
+  const root = a.midi, top = root + semis;
+  const g = make('g', {class:semis === 3 ? 'edge m3' : semis === 7 ? 'edge p5' : 'edge'}, edgeLayer);
+  const pos = {x1:a.x, y1:a.y, x2:b.x, y2:b.y};
+  make('line', {...pos, class:'seen'}, g);
+  make('line', {...pos, class:'wide'}, g);
+  register(g, `e${a.x}_${a.ky}_${b.x}_${b.ky}`, {midis:[root, top], elements:[g, a.el, b.el],
+    text:[kind, degree(b, a), degree(a, a)].join('\n'), short:`${pretty(a.name)}–${pretty(b.name)}`, notes:[a, b],
+    tone:{3:'purple', 7:'green'}[semis]},
+    `${pretty(a.name)} and ${pretty(b.name)}`);
+}
+
+function triangle(corners) {
+  // the root is the note that has a perfect fifth above it in this triangle
+  const root = corners.find(c => corners.some(d => (d.pc - c.pc + 12) % 12 === 7));
+  const others = corners.filter(c => c !== root);
+  const rootMidi = root.midi;
+  const chord = [root, ...others].map(n => ({n, m: rootMidi + (n.pc - root.pc + 12) % 12})).sort((p, q) => p.m - q.m);
+  const quality = chord[1].m - rootMidi === 4 ? 'major' : 'minor';
+  const title = `${pretty(root.name)} ${quality}`;
+  const g = make('g', {class:'tri ' + quality}, triLayer);
+  make('polygon', {points: corners.map(c => `${c.x},${c.y}`).join(' ')}, g);
+  register(g, 't' + corners.map(c => `${c.x}_${c.ky}`).sort().join('_'), {
+    midis:chord.map(c => c.m), elements:[g, ...corners.map(c => c.el)],
+    text:[title, ...chord.map(c => degree(c.n, root)).reverse()].join('\n'),   // root at the bottom
+    short:`${pretty(root.name)} ${quality === 'major' ? 'maj' : 'min'}`,
+    tone:quality === 'major' ? 'red' : 'blue', quality, rootPc:root.pc, notes:chord.map(c => c.n),
+    roman:{minor:quality === 'minor'}}, title + ' chord');
+}
+
+nodes.forEach((row, r) => {
+  for (let i = 0; i < row.length - 1; i++) {
+    const a = row[i], b = row[i + 1];
+    edge(a, b);
+    [nodes[r - 1], nodes[r + 1]].forEach(other => {
+      const c = other && other.find(n => n.x === (a.x + b.x) / 2);
+      if (c) triangle([a, b, c]);
+    });
+  }
+  if (nodes[r + 1]) row.forEach(a => nodes[r + 1].forEach(b => {
+    if (Math.abs(a.x - b.x) === 50) edge(a, b);
+  }));
+});
+
+// ---------- Combining sounds ----------
+// name : semitones above the root and how each one is numbered
+const CHORDS = `
+maj|1 3 5
+min|1 b3 5
+dim|1 b3 b5
+aug|1 3 #5
+sus2|1 2 5
+sus4|1 4 5
+6sus2|1 2 5 6
+maj7|1 3 5 7
+7|1 3 5 b7
+min7|1 b3 5 b7
+min(maj7)|1 b3 5 7
+min7♭5|1 b3 b5 b7
+dim7|1 b3 b5 bb7
+maj7♯5|1 3 #5 7
+7♯5|1 3 #5 b7
+6|1 3 5 6
+min6|1 b3 5 6
+add9|1 3 5 9
+min(add9)|1 b3 5 9
+add11|1 3 5 11
+min(add11)|1 b3 5 11
+7sus4|1 4 5 b7
+maj7|1 3 7
+7|1 3 b7
+min7|1 b3 b7
+maj9|1 3 5 7 9
+9|1 3 5 b7 9
+min9|1 b3 5 b7 9
+6/9|1 3 5 6 9
+7♭9|1 3 5 b7 b9
+7♯9|1 3 5 b7 #9
+maj7♯11|1 3 5 7 #11
+7♯11|1 3 5 b7 #11
+11|1 3 5 b7 9 11
+min11|1 b3 5 b7 9 11
+maj13|1 3 5 7 9 13
+13|1 3 5 b7 9 13
+5|1 5`.trim().split('\n').map(line => {
+  const [name, degrees] = line.split('|');
+  const SEMIS = {1:0, b9:13, 2:2, 9:14, '#9':15, b3:3, 3:4, 4:5, 11:17, '#11':18, b5:6, 5:7, '#5':8,
+    6:9, bb7:9, 13:21, b7:10, 7:11};
+  const tones = degrees.split(' ').map(d => ({
+    semis:SEMIS[d], label:d.replace('bb', '𝄫').replace('b', '♭').replace('#', '♯')}));
+  return {name, tones, key:tones.map(t => t.semis % 12).sort((a, b) => a - b).join()};
+});
+
+// look for a chord name, trying the first sound's root before any other note
+function recognize(notes) {
+  for (const root of notes) {
+    const key = notes.map(n => (n.pc - root.pc + 12) % 12).sort((a, b) => a - b).join();
+    const chord = CHORDS.find(c => c.key === key);
+    if (chord) return {root, chord};
+  }
+}
+
+// a sequencer step is one id, or several joined by + when sounds have been stacked
+const combos = {};
+function get(entry) {
+  if (!entry) return;
+  if (items[entry]) return items[entry];
+  if (combos[entry]) return combos[entry];
+  const parts = entry.split('+').map(id => items[id]);
+  if (parts.some(p => !p)) return;
+  const notes = [];
+  parts.flatMap(p => p.notes).forEach(n => { if (!notes.some(m => m.pc === n.pc)) notes.push(n); });
+  const found = recognize(notes);
+  const root = found ? found.root : notes[0];
+  const up = n => (n.pc - root.pc + 12) % 12;
+  const voiced = notes.map(n => {
+    const tone = found?.chord.tones.find(t => t.semis % 12 === up(n));
+    return {n, semis:tone ? tone.semis : up(n), label:tone?.label};
+  }).sort((a, b) => a.semis - b.semis);
+  let short, title, third = '';
+  if (found) {
+    const {name} = found.chord;
+    // "C maj7" and "C min7", but "C7" and "C9" with no space
+    short = pretty(root.name) + (/^\d/.test(name) ? '' : ' ') + name;
+    title = short;
+    third = voiced.some(v => v.semis === 4) ? 'red' : voiced.some(v => v.semis === 3) ? 'blue' : '';
+  } else {
+    short = title = voiced.map(v => pretty(v.n.name)).join(', ');
+  }
+  return combos[entry] = {
+    short, notes, rootPc:root.pc,
+    midis:voiced.map(v => root.midi + v.semis),   // stacked above the root's own pitch
+    elements:[...new Set(parts.flatMap(p => p.elements))],
+    tone:third || undefined,
+    quality:{red:'major', blue:'minor'}[third],
+    roman:found && {minor:voiced.some(v => v.semis === 3) && !voiced.some(v => v.semis === 4)},
+    text:[title, ...voiced.map(v => pretty(v.n.name) + (v.label ? ` (${v.label})` : '')).reverse()].join('\n')
+  };
+}
+// stack a dragged sound onto a step, unless it brings no new note
+function combine(entry, id) {
+  if (!entry) return id;
+  const have = new Set(get(entry).notes.map(n => n.pc));
+  return get(id).notes.every(n => have.has(n.pc)) ? entry : entry + '+' + id;
+}
+
+// ---------- Sequencer ----------
+const slotBox = document.getElementById('slots');
+const playBtn = document.getElementById('playBtn');
+const tempo = document.getElementById('tempo');
+const countBox = document.getElementById('count');
+const bass = document.getElementById('bass');
+try { bass.checked = localStorage.getItem('tonnetz-bass') === '1'; } catch (e) {}
+bass.addEventListener('change', () => {
+  try { localStorage.setItem('tonnetz-bass', bass.checked ? '1' : '0'); } catch (e) {}
+});
+const hint = document.getElementById('hint');
+// Each step has two cells (step i uses cells 2i and 2i+1); the second is used only when split
+const seq = Array(64).fill(null), split = Array(32).fill(false);
+let count = 16, selected = null;
+try {
+  const saved = JSON.parse(localStorage.getItem('tonnetz-seq2'));
+  if (saved) {
+    saved.cells.forEach((v, c) => { if (get(v)) seq[c] = v; });
+    saved.split.forEach((v, i) => split[i] = !!v);
+    count = Math.min(32, Math.max(1, saved.count | 0));
+  } else {
+    // a loop saved before steps could be split
+    JSON.parse(localStorage.getItem('tonnetz-seq') || '[]').forEach((v, i) => { if (get(v)) seq[2 * i] = v; });
+  }
+  tempo.value = localStorage.getItem('tonnetz-tempo') || tempo.value;
+} catch (e) {}
+countBox.value = count;
+
+let playing = false, step = 0, nextTime = 0, ticker, pending = [], current = -1;
+const cellsOf = i => split[i] ? [2 * i, 2 * i + 1] : [2 * i];
+const visible = c => c >> 1 < count && (c % 2 === 0 || split[c >> 1]);
+const cellName = c => `step ${(c >> 1) + 1}` + (split[c >> 1] ? (c % 2 ? ', second half' : ', first half') : '');
+
+function drawCell(c) {
+  const item = get(seq[c]);
+  const d = document.createElement('div');
+  d.dataset.slot = c;
+  d.className = 'slot' + (item ? ' full ' + (item.quality || '') : '') +
+    (c === current ? ' playing' : '') + (c === selected ? ' selected' : '');
+  d.title = item ? item.text : 'Empty';
+  d.tabIndex = 0;
+  d.setAttribute('role', 'button');
+  d.setAttribute('aria-pressed', c === selected);
+  d.setAttribute('aria-label', cellName(c) + ': ' + (item ? item.short : 'empty'));
+  if (!item) return d;
+  const n = numeral(item);
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = n ? `${item.short} - ${n}` : item.short;
+  // the notes from lowest to highest
+  const tones = document.createElement('span');
+  tones.className = 'tones';
+  tones.textContent = [...item.midis].sort((a, b) => a - b)
+    .map(m => pretty(item.notes.find(note => note.pc === m % 12).name)).join(', ');
+  d.append(name, tones);
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.textContent = '×';
+  x.setAttribute('aria-label', 'Clear ' + cellName(c));
+  x.addEventListener('click', e => { e.stopPropagation(); seq[c] = null; changed(); });
+  d.append(x);
+  return d;
+}
+function drawSlots() {
+  if (selected !== null && !visible(selected)) selected = null;
+  slotBox.replaceChildren(...Array.from({length:count}, (_, i) => {
+    const box = document.createElement('div');
+    box.className = 'step' + (split[i] ? ' split' : '');
+    const num = document.createElement('small');
+    num.textContent = i + 1;
+    const half = document.createElement('button');
+    half.type = 'button';
+    half.className = 'half';
+    half.textContent = split[i] ? 'Half' : 'Full';
+    half.title = split[i] ? 'Join into one chord' : 'Split into two half-length chords';
+    half.setAttribute('aria-label', half.title + ', step ' + (i + 1));
+    half.setAttribute('aria-pressed', split[i]);
+    half.addEventListener('click', () => toggleSplit(i));
+    const cells = document.createElement('div');
+    cells.className = 'cells';
+    cells.append(...cellsOf(i).map(drawCell));
+    box.append(num, cells, half);
+    return box;
+  }));
+  hint.textContent = selected === null ? '' :
+    `Selected ${cellName(selected)}. Drag across circles on the web to make its chord. Click it again or press Esc to finish.`;
+}
+function toggleSplit(i) {
+  split[i] = !split[i];
+  // joining keeps whichever chord is there if the first half is empty
+  if (!split[i] && !seq[2 * i]) { seq[2 * i] = seq[2 * i + 1]; seq[2 * i + 1] = null; }
+  changed();
+}
+// the loop ends at the last filled step; gaps before it are rests
+function loopEnd() {
+  for (let i = count - 1; i >= 0; i--) if (cellsOf(i).some(c => seq[c])) return i + 1;
+  return 0;
+}
+function changed() {
+  drawSlots();
+  try { localStorage.setItem('tonnetz-seq2', JSON.stringify({cells:seq, split, count})); } catch (e) {}
+  if (playing && !loopEnd()) stop();
+}
+function select(c) {
+  selected = selected === c ? null : c;
+  drawSlots();
+}
+slotBox.addEventListener('click', e => {
+  const cell = e.target.closest('.slot');
+  if (!cell) return;
+  const c = +cell.dataset.slot, item = get(seq[c]);
+  audio();
+  select(c);
+  if (item && e.detail === 0) strike(item, c);
+});
+slotBox.addEventListener('pointerdown', e => {
+  const cell = e.target.closest('.slot');
+  if (!cell || e.button !== 0 || e.target.closest('button')) return;
+  const c = +cell.dataset.slot, item = get(seq[c]);
+  if (item) strike(item, c);
+});
+slotBox.addEventListener('keydown', e => {
+  if (e.target.classList.contains('slot') && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    const c = e.target.dataset.slot;
+    e.target.click();
+    slotBox.querySelector(`[data-slot="${c}"]`).focus();
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected !== null) select(selected); });
+countBox.addEventListener('input', () => {
+  const v = Number(countBox.value);
+  if (Number.isInteger(v) && v >= 1 && v <= 32) { count = v; changed(); }
+});
+countBox.addEventListener('change', () => {
+  const v = Math.round(Number(countBox.value));
+  if (countBox.value !== '' && Number.isFinite(v)) count = Math.min(32, Math.max(1, v));
+  countBox.value = count;
+  changed();
+});
+
+const showBpm = () => document.getElementById('bpm').textContent = tempo.value + ' BPM';
+tempo.addEventListener('input', () => {
+  showBpm();
+  try { localStorage.setItem('tonnetz-tempo', tempo.value); } catch (e) {}
+});
+
+// Notes are scheduled slightly ahead on the audio clock so the beat stays steady
+function schedule() {
+  while (nextTime < ctx.currentTime + 0.1) {
+    const end = loopEnd();
+    if (!end) return;
+    if (step >= end) step = 0;
+    const beat = 60 / tempo.value, parts = cellsOf(step), length = beat / parts.length;
+    parts.forEach((c, h) => {
+      const item = get(seq[c]), at = nextTime + h * length;
+      // legato holds each chord for its whole time and lets it ring into what follows;
+      // half steps ring much less so the two chords stay distinct
+      const half = parts.length > 1;
+      const held = length * (0.15 + (half ? 0.75 : 0.85) * legato());
+      let tail = 0.45 + Math.max(beat, 0.9) * 1.2 * legato() ** 2;
+      if (half) tail = Math.min(tail / 2, Math.max(0.15, length * 0.5));
+      if (item) {
+        // the root is always a chord's first pitch
+        const midis = bass.checked && item.notes.length > 1 ? [item.midis[0] - 12, ...item.midis] : item.midis;
+        glow(item, at, voice(midis, at, held, tail, 'loop'), 'loop');
+      }
+      pending.push(setTimeout(() => {
+        current = c;
+        slotBox.querySelectorAll('.slot').forEach(d => d.classList.toggle('playing', +d.dataset.slot === c));
+        if (item) show(item, c);
+        pending.shift();
+      }, Math.max(0, (at - ctx.currentTime) * 1000)));
+    });
+    nextTime += beat;
+    step++;
+  }
+}
+function start() {
+  if (!loopEnd()) { now.textContent = 'Drag a note, line or triangle into a step first.'; return; }
+  audio();
+  playing = true;
+  step = 0;
+  nextTime = ctx.currentTime + 0.05;
+  ticker = setInterval(schedule, 25);
+  schedule();
+  playBtn.textContent = '■ Stop';
+}
+function stop() {
+  playing = false;
+  clearInterval(ticker);
+  pending.forEach(clearTimeout);
+  pending = [];
+  silence('loop');
+  glows = glows.filter(g => g.source !== 'loop');
+  if (ctx && !frame) frame = requestAnimationFrame(paintGlows);
+  current = -1;
+  slotBox.querySelectorAll('.playing').forEach(d => d.classList.remove('playing'));
+  playBtn.textContent = '▶ Play loop';
+}
+playBtn.addEventListener('click', () => playing ? stop() : start());
+document.getElementById('clear').addEventListener('click', () => { seq.fill(null); changed(); });
+
+// ---------- Drag and drop ----------
+// Built on pointer events because SVG shapes can't use the browser's own drag and drop
+let drag = null, swallow = false;
+const slotAt = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('.slot');
+const trash = document.getElementById('trash');
+const onTrash = e => !!document.elementFromPoint(e.clientX, e.clientY)?.closest('#trash');
+function lift() {
+  drag.active = true;
+  drag.ghost = document.createElement('div');
+  drag.ghost.id = 'ghost';
+  drag.ghost.textContent = drag.remove ? drag.remove.name : get(drag.id).short;
+  document.body.append(drag.ghost);
+  document.body.classList.add('dragging');
+  follow(drag.last);
+}
+function follow(e) {
+  drag.ghost.style.left = e.clientX + 'px';
+  drag.ghost.style.top = e.clientY + 'px';
+  const over = drag.remove ? null : slotAt(e);
+  slotBox.querySelectorAll('.slot').forEach(d => d.classList.toggle('over', d === over));
+  trash.classList.toggle('over', !!drag.remove && onTrash(e));
+}
+// while a step is selected, collect every circle the pointer passes over
+function trace(from, to) {
+  const matrix = svg.getScreenCTM().inverse();
+  const samples = Math.max(1, Math.ceil(Math.hypot(to.clientX - from.clientX, to.clientY - from.clientY) / 4));
+  for (let k = 0; k <= samples; k++) {
+    const at = new DOMPoint(from.clientX + (to.clientX - from.clientX) * k / samples,
+      from.clientY + (to.clientY - from.clientY) * k / samples).matrixTransform(matrix);
+    const n = nodes.flat().find(n => Math.hypot(n.x - at.x, n.y - at.y) <= 26);
+    if (n && n.el !== drag.at) { lightBar(drag.at, n.el); drag.at = n.el; }
+    if (n && !drag.picked.includes(n.el)) {
+      drag.picked.push(n.el);
+      n.el.classList.add('picked');
+      sample(n.el);
+    }
+  }
+}
+// the line joining two circles, if they are neighbours
+function lightBar(a, b) {
+  const id = Object.keys(items).find(k => k[0] === 'e' && items[k].elements.includes(a) && items[k].elements.includes(b));
+  if (id) items[id].elements[0].classList.add('picked');
+}
+function sample(el) {
+  const item = items[el.dataset.item], t = audio().currentTime;
+  glow(item, t, play(item.midis), 'live');
+}
+function finish() {
+  if (!drag) return;
+  clearTimeout(drag.hold);
+  drag.ghost?.remove();
+  document.body.classList.remove('dragging');
+  slotBox.querySelectorAll('.over').forEach(d => d.classList.remove('over'));
+  svg.querySelectorAll('.picked').forEach(el => el.classList.remove('picked'));
+  trash.classList.remove('over');
+  drag = null;
+}
+document.addEventListener('pointerdown', e => {
+  swallow = false;
+  finish();
+  if (e.button !== 0 || e.target.closest('.slot button')) return;
+  const tone = e.target.closest('#now .tone');
+  if (tone) {
+    drag = {remove:{item:shown, slot:shownSlot, pc:+tone.dataset.pc, name:tone.textContent.split(' ')[0]},
+      x:e.clientX, y:e.clientY, last:e, touch:false, active:false};
+    return;
+  }
+  const circle = e.target.closest('.node');
+  if (circle) {
+    drag = {paint:true, id:circle.dataset.item, picked:[circle], at:circle, x:e.clientX, y:e.clientY, last:e, active:false};
+    circle.classList.add('picked');
+    return;
+  }
+  const shape = e.target.closest('[data-item]'), slot = e.target.closest('.slot.full');
+  if (!shape && !slot) return;
+  const from = slot ? +slot.dataset.slot : null;
+  drag = {id:slot ? seq[from] : shape.dataset.item, from, x:e.clientX, y:e.clientY, last:e,
+    touch:e.pointerType === 'touch', active:false};
+  // a finger has to hold still first, so that swiping still scrolls the page
+  if (drag.touch) drag.hold = setTimeout(lift, 300);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.paint) {
+    // the first note already sounded on press
+    if (!drag.active && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) {
+      drag.active = true;
+      document.body.classList.add('dragging');
+    }
+    trace(drag.last, e);
+    drag.last = e;
+    // once off the web, show what would be dropped into a step
+    const box = svg.parentElement.getBoundingClientRect();
+    const off = drag.active && (e.clientY < box.top || e.clientY > box.bottom);
+    if (off && !drag.ghost) {
+      drag.ghost = document.createElement('div');
+      drag.ghost.id = 'ghost';
+      drag.ghost.textContent = items[drag.id].short;
+      document.body.append(drag.ghost);
+    }
+    if (drag.ghost) {
+      drag.ghost.hidden = !off;
+      drag.ghost.style.left = e.clientX + 'px';
+      drag.ghost.style.top = e.clientY + 'px';
+    }
+    const over = slotAt(e);
+    slotBox.querySelectorAll('.slot').forEach(d => d.classList.toggle('over', d === over));
+    return;
+  }
+  drag.last = e;
+  if (drag.active) return follow(e);
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.touch ? finish() : lift();
+});
+document.addEventListener('pointerup', e => {
+  if (drag?.active) {
+    swallow = true;
+    const to = slotAt(e);
+    if (drag.paint) {
+      if (to) {
+        // carried up to the sequencer: drop just the circle the drag began on
+        const i = +to.dataset.slot;
+        seq[i] = combine(seq[i], drag.id);
+        changed();
+        show(get(seq[i]), i);
+      } else if (drag.picked.length > 1) {
+        const entry = drag.picked.reduce((sum, el) => combine(sum, el.dataset.item), null);
+        if (selected !== null) { seq[selected] = entry; changed(); }
+        // hear the whole chord, unless the loop is already playing over it
+        if (selected !== null && playing) show(get(entry), selected); else strike(get(entry), selected);
+      }
+    } else if (drag.remove) {
+      // only the dumpster removes; letting go anywhere else cancels
+      if (onTrash(e)) removeNote(drag.remove.item, drag.remove.slot, drag.remove.pc);
+    } else if (to) {
+      const i = +to.dataset.slot;
+      if (drag.from !== null) {
+        seq[drag.from] = seq[i];                         // moving a step swaps the two
+        seq[i] = drag.id;
+      } else {
+        seq[i] = combine(seq[i], drag.id);               // from the web: add to what's there
+      }
+      changed();
+      show(get(seq[i]), i);
+    } else if (drag.from !== null) {
+      seq[drag.from] = null;                             // dragged out of the sequencer
+      changed();
+    }
+  }
+  finish();
+});
+document.addEventListener('pointercancel', finish);
+document.addEventListener('touchmove', e => { if (drag?.active || drag?.paint) e.preventDefault(); }, {passive:false});
+document.addEventListener('contextmenu', e => { if (drag) e.preventDefault(); });
+// a drag shouldn't also count as a click
+document.addEventListener('click', e => { if (swallow) { e.stopPropagation(); swallow = false; } }, true);
+
+showBpm();
+drawSlots();
+
+// ---------- Chord Key ----------
+// Each note is [degree, fifths to the right, major thirds up and to the right] from the root
+const R = ['1',0,0], M3 = ['3',0,1], m3 = ['♭3',1,-1], P5 = ['5',1,0];
+const M7 = ['7',1,1], m7 = ['♭7',2,-1], N9 = ['9',2,0], M6 = ['6',-1,1];
+const SHAPES = [
+  ['Major', R, M3, P5],
+  ['Minor', R, m3, P5],
+  ['Augmented', R, M3, ['♯5',0,2]],
+  ['Diminished', R, m3, ['♭5',2,-2]],
+  ['Sus 2', R, ['2',2,0], P5],
+  ['Sus 4', R, ['4',-1,0], P5],
+  ['Major 7', R, M3, P5, M7],
+  ['Dominant 7', R, M3, P5, m7],
+  ['Minor 7', R, m3, P5, m7],
+  ['Minor Major 7', R, m3, P5, M7],
+  ['Half-Diminished 7', R, m3, ['♭5',2,-2], m7],
+  ['Diminished 7', R, m3, ['♭5',2,-2], ['𝄫7',3,-3]],
+  ['Major 6', R, M3, P5, M6],
+  ['Minor 6', R, m3, P5, M6],
+  ['Add 9', R, M3, P5, N9],
+  ['Major 9', R, M3, P5, M7, N9],
+  ['Dominant 9', R, M3, P5, m7, N9],
+  ['Minor 9', R, m3, P5, m7, N9]
+];
+const SIDE = 46, RISE = 42, RADIUS = 14;
+function drawShape(notes) {
+  const pts = notes.map(([label, a, b]) => ({label, a, b, x:(a + b / 2) * SIDE, y:-b * RISE}));
+  const xs = pts.map(q => q.x), ys = pts.map(q => q.y), pad = RADIUS + 3;
+  const w = Math.max(...xs) - Math.min(...xs) + 2 * pad, h = Math.max(...ys) - Math.min(...ys) + 2 * pad;
+  const art = make('svg', {class:'mol', viewBox:`${Math.min(...xs) - pad} ${Math.min(...ys) - pad} ${w} ${h}`,
+    width:w, height:h, 'aria-hidden':'true'});
+  const find = (a, b) => pts.find(q => q.a === a && q.b === b);
+  // shade the triangles, matching the colors on the web
+  pts.forEach(q => {
+    const right = find(q.a + 1, q.b);
+    if (!right) return;
+    [['up', find(q.a, q.b + 1)], ['down', find(q.a + 1, q.b - 1)]].forEach(([kind, third]) => {
+      if (third) make('polygon', {class:kind, points:[q, right, third].map(c => `${c.x},${c.y}`).join(' ')}, art);
+    });
+  });
+  const lines = make('g', {class:'lines'}, art);
+  pts.forEach(q => [[1,0], [0,1], [1,-1]].forEach(([da, db]) => {
+    const n = find(q.a + da, q.b + db);
+    if (n) make('line', {x1:q.x, y1:q.y, x2:n.x, y2:n.y}, lines);
+  }));
+  const quality = notes.includes(M3) ? 'major' : notes.includes(m3) ? 'minor' : '';
+  pts.forEach((q, i) => {
+    const g = make('g', {class:i ? '' : quality || 'major'}, art);
+    make('circle', {cx:q.x, cy:q.y, r:RADIUS}, g);
+    make('text', {x:q.x, y:q.y}, g).textContent = q.label;
+  });
+  return art;
+}
+SHAPES.forEach(([name, ...notes]) => {
+  const figure = document.createElement('figure');
+  const caption = document.createElement('figcaption');
+  caption.textContent = name;
+  figure.append(drawShape(notes), caption);
+  figure.setAttribute('aria-label', `${name}: ${notes.map(n => n[0]).join(', ')}`);
+  document.getElementById('shapes').append(figure);
+});
+</script>
+</body>
+</html>
